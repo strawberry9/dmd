@@ -3791,7 +3791,10 @@ Expression getProperty(Type t, Scope* scope_, Loc loc, Identifier ident, int fla
         if (s)
             s = s.search_correct(ident);
         if (s && !symbolIsVisible(scope_, s))
-            s = null;
+        {
+            error(loc, "property `%s` for `%s` of type `%s` is inaccessible due to its protection level", ident.toErrMsg(), src.toErrMsg(), mt.toPrettyChars(true));
+            return ErrorExp.get(); // return early to prevent falling through to "no property" errors.
+        }
 
         if (mt == Type.terror)
             return ErrorExp.get();

@@ -111,6 +111,8 @@ struct Visibility
     {
         undefined,
         none,           // no access
+        strictprivate_,
+        strictprotected_,
         private_,
         package_,
         protected_,
@@ -150,8 +152,26 @@ struct Visibility
     ///
     unittest
     {
+        // public is the most visible
+        assert(Visibility(Visibility.Kind.public_) > Visibility(Visibility.Kind.protected_));
+        assert(Visibility(Visibility.Kind.public_) > Visibility(Visibility.Kind.strictprotected_));
         assert(Visibility(Visibility.Kind.public_) > Visibility(Visibility.Kind.private_));
-        assert(Visibility(Visibility.Kind.private_) < Visibility(Visibility.Kind.protected_));
+        assert(Visibility(Visibility.Kind.public_) > Visibility(Visibility.Kind.strictprivate_));
+
+        // protected family
+        assert(Visibility(Visibility.Kind.protected_) > Visibility(Visibility.Kind.strictprotected_));
+
+        // strictprotected is more visible than private
+        assert(Visibility(Visibility.Kind.strictprotected_) > Visibility(Visibility.Kind.private_));
+
+        // private is more visible than strictprivate
+        assert(Visibility(Visibility.Kind.private_) > Visibility(Visibility.Kind.strictprivate_));
+
+        // strictprivate is least visible
+        assert(Visibility(Visibility.Kind.strictprivate_) < Visibility(Visibility.Kind.strictprotected_));
+        assert(Visibility(Visibility.Kind.strictprivate_) < Visibility(Visibility.Kind.protected_));
+
+        // package equality
         assert(Visibility(Visibility.Kind.package_) >= Visibility(Visibility.Kind.package_));
     }
 

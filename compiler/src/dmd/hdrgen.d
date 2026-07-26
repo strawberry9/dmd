@@ -3542,13 +3542,15 @@ extern (D) string visibilityToString(Visibility.Kind kind) nothrow pure @safe
 {
     with (Visibility.Kind)
     {
-        immutable string[7] a = [
+        immutable string[9] a = [
                 none       : "none",
                 private_   : "private",
                 package_   : "package",
                 protected_ : "protected",
                 public_    : "public",
-                export_    : "export" ];
+                export_    : "export",
+                strictprivate_   : "strictprivate",
+                strictprotected_ : "strictprotected" ];
         return a[kind];
     }
 }

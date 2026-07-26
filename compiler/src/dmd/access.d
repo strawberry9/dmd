@@ -140,12 +140,114 @@ private bool hasPackageAccess(Module mod, Dsymbol s)
     return false;
 }
 
+/+
+/****************************************
+ * Determine if scope sc has strictprotected level access to s.
+ */
+private bool hasStrictProtectedAccess(Scope* sc, Dsymbol s)
+{
+    // Rule: like 'protected', 'strictprotected' should only be applied to a class member,
+    // and accessed via the defining class or a derived class.
+    if (auto cd = s.isClassMember()) // 'cd' is the class containing the member 's'
+    {
+        // Walk up the lexical scope chain to find where the access is happening
+        for (auto scx = sc; scx; scx = scx.enclosing)
+        {
+            if (!scx.scopesym)
+                continue;
+
+            auto cd2 = scx.scopesym.isClassDeclaration();
+            if (cd2)
+            {
+                // Access is allowed if we are inside the defining class itself (cd2 == cd)
+                // OR inside a subclass (cd.isBaseOf(cd2, null))
+                if (cd2 == cd || cd.isBaseOf(cd2, null))
+                    return true;
+            }
+        }
+    }
+    
+    // If we are NOT inside the base class or a derived class, access is denied.
+    return false;
+}
++/
+
+/****************************************
+ * Determine if scope sc has strictprotected level access to s.
+ *
+ * Rules:
+ * (1) strictprotected access modifier can only be applied to class members.
+ * (2) strictprotected members are accessible only by the defining class, a nested derived class,
+ *     or a non-nested derived class - whether in the same module or another module.
+ * (3) strictprotected members accessed from within a derived class must be accessed via an
+ *     instance of that derived class or a subtype.
+ * (4) Unlike D's protected, code in the same module that is not covered by the above rules
+ *     is explicitly denied access to strictprotected members.
+ *
+ * Params:
+ *   sc = evaluation scope
+ *   s  = symbol being accessed
+ *   e  = instance expression used to access s (e.g. `e.s`), or null if no expression
+ */
+private bool hasStrictProtectedAccess(Scope* sc, Dsymbol s, Expression e = null)
+{
+    auto cdMember = s.isClassMember(); // Class containing member 's'
+    if (!cdMember)
+        return false;
+
+    // Find the enclosing class context where the access is taking place
+    ClassDeclaration cdContext = null;
+    for (auto scx = sc; scx; scx = scx.enclosing)
+    {
+        if (scx.scopesym && scx.scopesym.isClassDeclaration())
+        {
+            cdContext = scx.scopesym.isClassDeclaration();
+            break;
+        }
+    }
+
+    // Must be inside a class scope to access a strictprotected member
+    if (!cdContext)
+        return false;
+
+    // Inside the defining class itself: full access
+    if (cdContext == cdMember)
+        return true;
+
+    // Inside a derived class:
+    if (cdMember.isBaseOf(cdContext, null))
+    {
+        // Static members do not require an instance check
+        if (auto decl = s.isDeclaration())
+            if (decl.isStatic())
+                return true;
+
+        // When accessing via an instance expression (e.s), the target instance 
+        // type must be of the current class context or a subclass of it.
+        if (e && e.type)
+        {
+            if (auto tc = e.type.isTypeClass())
+            {
+                ClassDeclaration cdTarget = tc.sym;
+                
+                // Allow if target object is 'this' class or inherited from 'this' class
+                return cdContext == cdTarget || cdContext.isBaseOf(cdTarget, null);
+            }
+        }
+
+        // Implicit 'this' or 'super' access inside derived class context
+        return true;
+    }
+
+    return false;
+}
+
 /****************************************
  * Determine if scope sc has protected level access to cd.
  */
 private bool hasProtectedAccess(Scope* sc, Dsymbol s)
 {
-    if (auto cd = s.isClassMember()) // also includes interfaces
+    if (auto cd = s.isClassMember())
     {
         for (auto scx = sc; scx; scx = scx.enclosing)
         {
@@ -159,6 +261,7 @@ private bool hasProtectedAccess(Scope* sc, Dsymbol s)
     return sc._module == s.getAccessModule();
 }
 
+/+
 /****************************************
  * Check access to d for expression e.d
  * Returns true if the declaration is not accessible.
@@ -207,6 +310,68 @@ bool checkAccess(Loc loc, Scope* sc, Expression e, Dsymbol d)
     }
     return false;
 }
++/
+
+/****************************************
+ * Check access to d for expression e.d
+ * Returns true if the declaration is not accessible.
+ */
+bool checkAccess(Loc loc, Scope* sc, Expression e, Dsymbol d)
+{
+    if (sc.noAccessCheck)
+        return false;
+
+    static if (LOG)
+    {
+        if (e)
+        {
+            printf("checkAccess(%s . %s)\n", e.toChars(), d.toChars());
+            printf("\te.type = %s\n", e.type.toChars());
+        }
+        else
+        {
+            printf("checkAccess(%s)\n", d.toPrettyChars());
+        }
+    }
+    if (d.isUnitTestDeclaration())
+    {
+        return false;
+    }
+
+    if (d.visible().kind == Visibility.Kind.strictprotected_)
+    {
+        if (!hasStrictProtectedAccess(sc, d, e))
+        {
+            error(loc, "%s `%s.%s` is not accessible from class `%s` through instance of `%s`",
+                  d.kind(), d.toParent().toChars(), d.toChars(),
+                  sc.func ? sc.func.toPrettyChars() : "scope",
+                  e && e.type ? e.type.toChars() : "base class");
+            return true; // not accessible
+        }
+        return false; // access granted
+    }
+
+    if (!e)
+        return false;
+
+    if (auto tc = e.type.isTypeClass())
+    {
+        // Do access check for D's default protected/private rules
+        ClassDeclaration cd = tc.sym;
+        if (e.op == EXP.super_)
+        {
+            if (ClassDeclaration cd2 = sc.func.toParent().isClassDeclaration())
+                cd = cd2;
+        }
+        return checkAccess(cd, loc, sc, d);
+    }
+    else if (auto ts = e.type.isTypeStruct())
+    {
+        StructDeclaration cd = ts.sym;
+        return checkAccess(cd, loc, sc, d);
+    }
+    return false;
+}
 
 /****************************************
  * Check access to package/module `p` from scope `sc`.
@@ -248,12 +413,17 @@ bool symbolIsVisible(Module mod, Dsymbol s)
     s = mostVisibleOverload(s);
     final switch (s.visible().kind)
     {
-    case Visibility.Kind.undefined: return true;
-    case Visibility.Kind.none: return false; // no access
-    case Visibility.Kind.private_: return s.getAccessModule() == mod;
-    case Visibility.Kind.package_: return s.getAccessModule() == mod || hasPackageAccess(mod, s);
-    case Visibility.Kind.protected_: return s.getAccessModule() == mod;
-    case Visibility.Kind.public_, Visibility.Kind.export_: return true;
+        case Visibility.Kind.undefined: return true;
+        case Visibility.Kind.none: return false; // no access
+        case Visibility.Kind.strictprivate_: return s.getAccessModule() == mod;
+        
+        //case Visibility.Kind.strictprotected_: return s.getAccessModule() == mod;
+        case Visibility.Kind.strictprotected_: return true; // visibility requires class relationship check later
+        
+        case Visibility.Kind.private_: return s.getAccessModule() == mod;
+        case Visibility.Kind.package_: return s.getAccessModule() == mod || hasPackageAccess(mod, s);
+        case Visibility.Kind.protected_: return s.getAccessModule() == mod;
+        case Visibility.Kind.public_, Visibility.Kind.export_: return true;
     }
 }
 
@@ -289,17 +459,48 @@ bool symbolIsVisible(Scope* sc, Dsymbol s)
  *  s = symbol to check for visibility
  * Returns: true if s is visible by origin
  */
+
 bool checkSymbolAccess(Scope* sc, Dsymbol s)
 {
     final switch (s.visible().kind)
     {
     case Visibility.Kind.undefined: return true;
     case Visibility.Kind.none: return false; // no access
+    
+    // **NOTE: isNestingRelated is a new function I added to this module.
+    case Visibility.Kind.strictprivate_:
+    if (auto ad2 = s.isMember2())
+    {
+        auto scAgg = sc.getStructClassScope();
+        return scAgg && isNestingRelated(scAgg, ad2);
+    }
+    return sc._module == s.getAccessModule();
+
+    // **NOTE: hasStrictProtectedAccess is a new function I added to this module.
+    case Visibility.Kind.strictprotected_: return hasStrictProtectedAccess(sc, s);
+
     case Visibility.Kind.private_: return sc._module == s.getAccessModule();
     case Visibility.Kind.package_: return sc._module == s.getAccessModule() || hasPackageAccess(sc._module, s);
     case Visibility.Kind.protected_: return hasProtectedAccess(sc, s);
     case Visibility.Kind.public_, Visibility.Kind.export_: return true;
     }
+}
+
+/**
+ * Returns true if `a` and `b` are the same aggregate, or one is
+ * lexically nested (textually declared) inside the other, at any
+ * depth. This is a nesting/containment check, NOT an inheritance
+ * check.
+ */
+private bool isNestingRelated(AggregateDeclaration a, AggregateDeclaration b)
+{
+    for (Dsymbol p = a; p; p = p.toParent())
+        if (p == b)
+            return true;
+    for (Dsymbol p = b; p; p = p.toParent())
+        if (p == a)
+            return true;
+    return false;
 }
 
 /**

@@ -6792,6 +6792,8 @@ struct ASTBase
         {
             undefined,
             none,
+            strictprivate_,
+            strictprotected_,
             private_,
             package_,
             protected_,
@@ -6845,6 +6847,10 @@ struct ASTBase
             return null;
         case Visibility.Kind.none:
             return "none";
+        case Visibility.Kind.strictprivate_:
+            return "strictprivate";
+        case Visibility.Kind.strictprotected_:
+            return "strictprotected";
         case Visibility.Kind.private_:
             return "private";
         case Visibility.Kind.package_:

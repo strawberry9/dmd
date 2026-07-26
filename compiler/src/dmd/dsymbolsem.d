@@ -5519,6 +5519,26 @@ private extern(C++) class AddMemberVisitor : Visitor
                     .error(visd.loc, "%s `%s` does not bind to one of ancestor packages of module `%s`", visd.kind(), visd.toPrettyChars(false), m.toPrettyChars(true));
             }
         }
+        // For strictprivate: Real structs + Real classes (No unions, No interfaces)
+        bool isRealStruct = sds.isStructDeclaration() && !sds.isUnionDeclaration();
+        bool isRealClass  = sds.isClassDeclaration() && !sds.isInterfaceDeclaration();
+        bool isTemplate = sds.isTemplateDeclaration() !is null;
+        bool isMixinTemplate = sds.isTemplateMixin() !is null;
+        // A mixin template should only be permitted if it is ultimately being mixed into a valid context.
+        // Find the effective parent aggregate, looking through mixins/templates if necessary
+        auto parentAggregate = sds.isMember(); 
+        // For strictprivate: Must be a real class or real struct (either directly, or via a mixin/template aggregate parent)
+        bool isValidPrivateContainer = isRealClass || isRealStruct || (parentAggregate && !parentAggregate.isUnionDeclaration() && !parentAggregate.isInterfaceDeclaration());
+        if (visd.visibility.kind == Visibility.Kind.strictprivate_ && !isValidPrivateContainer)
+        {
+            .error(visd.loc, "%s `%s` is only allowed on members of a `class` or `struct`", visd.kind(), visd.toPrettyChars(false));
+        }
+        // For strictprotected: Must be a real class
+        bool isValidProtectedContainer = isRealClass || (parentAggregate && parentAggregate.isClassDeclaration() && !parentAggregate.isInterfaceDeclaration());
+        if (visd.visibility.kind == Visibility.Kind.strictprotected_ && !isValidProtectedContainer)
+        {
+            .error(visd.loc, "%s `%s` is only allowed on members of a `class`", visd.kind(), visd.toPrettyChars(false));
+        }
         attribAddMember(visd, sc, sds);
     }
 

@@ -879,6 +879,14 @@ class Parser(AST, Lexer = dmd.lexer.Lexer) : Lexer
                     break;
                 }
 
+            case TOK.strictprivate_:
+                prot = AST.Visibility.Kind.strictprivate_;
+                goto Lprot;
+
+             case TOK.strictprotected_:
+                prot = AST.Visibility.Kind.strictprotected_;
+                goto Lprot;
+
             case TOK.private_:
                 prot = AST.Visibility.Kind.private_;
                 goto Lprot;

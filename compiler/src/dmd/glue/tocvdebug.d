@@ -72,9 +72,11 @@ uint visibilityToCVAttr(Visibility.Kind vis) pure nothrow @safe @nogc
 
     final switch (vis)
     {
-        case Visibility.Kind.private_:       attribute = 1;  break;
+        case Visibility.Kind.private_,
+             Visibility.Kind.strictprivate_:        attribute = 1;  break;
         case Visibility.Kind.package_,
-             Visibility.Kind.protected_:     attribute = 2;  break;
+             Visibility.Kind.protected_,
+             Visibility.Kind.strictprotected_:        attribute = 2;  break;
         case Visibility.Kind.public_,
              Visibility.Kind.export_:        attribute = 3;  break;
 

@@ -549,7 +549,7 @@ void funcDeclarationSemantic(Scope* sc, FuncDeclaration funcdecl)
         const(char)* sfunc;
         if (funcdecl.isStatic())
             sfunc = "static";
-        else if (funcdecl.visibility.kind == Visibility.Kind.private_ || funcdecl.visibility.kind == Visibility.Kind.package_)
+        else if (funcdecl.visibility.kind == Visibility.Kind.strictprivate_ || Visibility.Kind.private_ || funcdecl.visibility.kind == Visibility.Kind.package_)
             sfunc = visibilityToChars(funcdecl.visibility.kind);
         else
             sfunc = "final";
@@ -559,10 +559,18 @@ void funcDeclarationSemantic(Scope* sc, FuncDeclaration funcdecl)
     if (funcdecl.isOverride() && !funcdecl.isVirtual() && !funcdecl.isFuncLiteralDeclaration())
     {
         Visibility.Kind kind = funcdecl.visible().kind;
-        if ((kind == Visibility.Kind.private_ || kind == Visibility.Kind.package_) && funcdecl.isMember())
-            .error(funcdecl.loc, "%s `%s` `%s` method is not virtual and cannot override", funcdecl.kind, funcdecl.toPrettyChars, visibilityToChars(kind));
+        if ((kind == Visibility.Kind.private_ || 
+             kind == Visibility.Kind.strictprivate_ || 
+             kind == Visibility.Kind.package_) && funcdecl.isMember())
+        {
+            error(funcdecl.loc, "%s `%s` `%s` method is not virtual and cannot override", 
+                  funcdecl.kind, funcdecl.toPrettyChars, visibilityToChars(kind));
+        }
         else
-            .error(funcdecl.loc, "%s `%s` cannot override a non-virtual function", funcdecl.kind, funcdecl.toPrettyChars);
+        {
+            error(funcdecl.loc, "%s `%s` cannot override a non-virtual function", 
+                  funcdecl.kind, funcdecl.toPrettyChars);
+        }
     }
 
     if (funcdecl.isAbstract() && funcdecl.isFinalFunc())
@@ -792,12 +800,12 @@ private int classFuncSemantic(ClassDeclaration cd, FuncDeclaration funcdecl,
                 if (auto f2 = s.isFuncDeclaration())
                 {
                     f2 = f2.overloadExactMatch(funcdecl.type);
-                    if (f2 && f2.isFinalFunc() && f2.visible().kind != Visibility.Kind.private_)
+                    if (f2 && f2.isFinalFunc() && f2.visible().kind != Visibility.Kind.strictprivate_ && f2.visible().kind != Visibility.Kind.private_)
                         .error(funcdecl.loc, "%s `%s` cannot override `final` function `%s`", funcdecl.kind, funcdecl.toPrettyChars, f2.toPrettyChars());
                 }
             }
         }
-
+              
         /* These quirky conditions mimic what happens when virtual
            inheritance is implemented by producing a virtual base table
            with offsets to each of the virtual bases.
@@ -1248,7 +1256,7 @@ L2:
                 if (auto f2 = s.isFuncDeclaration())
                 {
                     f2 = f2.overloadExactMatch(funcdecl.type);
-                    if (f2 && f2.isFinalFunc() && f2.visible().kind != Visibility.Kind.private_)
+                    if (f2 && f2.isFinalFunc() && f2.visible().kind != Visibility.Kind.strictprivate_ && f2.visible().kind != Visibility.Kind.private_)
                         .error(funcdecl.loc, "%s `%s` cannot override `final` function `%s.%s`", funcdecl.kind, funcdecl.toPrettyChars, b.sym.toChars(), f2.toPrettyChars());
                 }
             }
